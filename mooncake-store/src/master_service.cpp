@@ -1689,7 +1689,8 @@ auto MasterService::ExistKey(const std::string& key, const TenantId& tenant_id)
 }
 
 std::vector<tl::expected<bool, ErrorCode>> MasterService::BatchExistKey(
-    const std::vector<std::string>& keys, const TenantId& tenant_id) {
+    const std::vector<std::string>& keys, const TenantId& tenant_id,
+    bool grant_lease) {
     const TenantId& normalized_tenant = ResolveRequestTenantId(tenant_id);
     std::vector<tl::expected<bool, ErrorCode>> results(keys.size());
     if (keys.empty()) {
@@ -1746,7 +1747,9 @@ std::vector<tl::expected<bool, ErrorCode>> MasterService::BatchExistKey(
 
             const auto& metadata = it->second;
             if (metadata.HasReplica(&Replica::fn_is_completed)) {
-                GrantLeaseForGroup(tenant_state, key, metadata);
+                if (grant_lease) {
+                    GrantLeaseForGroup(tenant_state, key, metadata);
+                }
                 results[i] = true;
             } else {
                 results[i] = false;

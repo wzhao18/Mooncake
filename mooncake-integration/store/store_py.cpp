@@ -2297,6 +2297,17 @@ PYBIND11_MODULE(store, m) {
             py::arg("keys"),
             "Check if multiple objects exist. Returns list of results: 1 if "
             "exists, 0 if not exists, -1 if error")
+        .def(
+            "batch_is_exist_no_lease",
+            [](MooncakeStorePyWrapper &self,
+               const std::vector<std::string> &keys) {
+                py::gil_scoped_release release;
+                return self.store_->batchIsExistNoLease(keys);
+            },
+            py::arg("keys"),
+            "Check if multiple objects exist without granting read leases. "
+            "Returns list of results: 1 if exists, 0 if not exists, -1 if "
+            "error")
         .def("close",
              [](MooncakeStorePyWrapper &self) {
                  if (!self.store_) return 0;

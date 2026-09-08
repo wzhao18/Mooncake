@@ -1525,6 +1525,36 @@ for key, exists in zip(keys, results):
 
 ---
 
+#### batch_is_exist_no_lease()
+Check existence of multiple objects without granting or renewing read leases.
+
+```python
+def batch_is_exist_no_lease(self, keys: List[str]) -> List[int]
+```
+
+This operation is intended for discovery. A caller must use a normal read or
+`batch_is_exist()` before consuming a selected object so that it is protected
+from eviction during transfer.
+
+**Parameters:**
+- `keys` (List[str]): List of object identifiers to check
+
+**Returns:**
+- `List[int]`: List of existence results (1=exists, 0=not exists, negative=error)
+
+**Example:**
+```python
+candidates = ["checkpoint-1", "checkpoint-2"]
+present = store.batch_is_exist_no_lease(candidates)
+selected = next(key for key, exists in zip(candidates, present) if exists == 1)
+
+# Protect only the selected object before loading it.
+if store.batch_is_exist([selected]) == [1]:
+    value = store.get(selected)
+```
+
+---
+
 #### get_size()
 Get the size of a stored object in bytes.
 

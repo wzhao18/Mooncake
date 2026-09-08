@@ -44,6 +44,10 @@ class WrappedMasterService {
         const std::vector<std::string>& keys,
         const std::string& tenant_id = "default");
 
+    std::vector<tl::expected<bool, ErrorCode>> BatchExistKeyNoLease(
+        const std::vector<std::string>& keys,
+        const std::string& tenant_id = "default");
+
     tl::expected<
         std::unordered_map<UUID, std::vector<std::string>, boost::hash<UUID>>,
         ErrorCode>

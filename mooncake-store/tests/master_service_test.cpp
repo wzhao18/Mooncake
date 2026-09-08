@@ -4951,6 +4951,46 @@ TEST_F(MasterServiceTest, WrappedBatchExistKeyUsesTenantAwareBatchPath) {
     EXPECT_EQ(base_failed_items, metrics.get_batch_exist_key_failed_items());
 }
 
+TEST_F(MasterServiceTest, BatchExistKeyCanSkipReadLease) {
+    constexpr uint64_t kLeaseTtlMs = 50;
+    auto service_config = MasterServiceConfig::builder()
+                              .set_default_kv_lease_ttl(kLeaseTtlMs)
+                              .build();
+    MasterService service(service_config);
+    const auto segment = PrepareSimpleSegment(service, "no_lease_segment");
+    const std::string key = "no_lease_key";
+    ReplicateConfig config;
+    config.replica_num = 1;
+
+    auto put = [&] {
+        ASSERT_TRUE(service
+                        .PutStart(segment.client_id, key, TenantId::Default(),
+                                  1024, config)
+                        .has_value());
+        ASSERT_TRUE(service
+                        .PutEnd(segment.client_id, key, TenantId::Default(),
+                                ReplicaType::MEMORY)
+                        .has_value());
+        std::this_thread::sleep_for(std::chrono::milliseconds(kLeaseTtlMs * 2));
+    };
+
+    put();
+    auto no_lease = service.BatchExistKey({key}, TenantId::Default(), false);
+    ASSERT_EQ(no_lease.size(), 1u);
+    ASSERT_TRUE(no_lease[0].has_value());
+    EXPECT_TRUE(*no_lease[0]);
+    EXPECT_TRUE(service.Remove(key, TenantId::Default()).has_value());
+
+    put();
+    auto leased = service.BatchExistKey({key}, TenantId::Default());
+    ASSERT_EQ(leased.size(), 1u);
+    ASSERT_TRUE(leased[0].has_value());
+    EXPECT_TRUE(*leased[0]);
+    auto remove = service.Remove(key, TenantId::Default());
+    ASSERT_FALSE(remove.has_value());
+    EXPECT_EQ(remove.error(), ErrorCode::OBJECT_HAS_LEASE);
+}
+
 TEST_F(MasterServiceTest, WrappedWriteBoundaryRejectsInvalidTenantIds) {
     WrappedMasterService service(
         MakeStrictWrappedConfig({"registered-tenant"}));

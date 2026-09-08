@@ -2186,6 +2186,22 @@ std::vector<int> RealClient::batchIsExist(
     return results;
 }
 
+std::vector<int> RealClient::batchIsExistNoLease(
+    const std::vector<std::string> &keys) {
+    auto internal_results = batchIsExistNoLease_internal(keys);
+    std::vector<int> results;
+    results.reserve(internal_results.size());
+
+    for (const auto &result : internal_results) {
+        if (result.has_value()) {
+            results.push_back(result.value() ? 1 : 0);
+        } else {
+            results.push_back(toInt(result.error()));
+        }
+    }
+    return results;
+}
+
 tl::expected<int64_t, ErrorCode> RealClient::getSize_internal(
     const std::string &key) {
     if (!client_) {
@@ -4893,6 +4909,19 @@ std::vector<tl::expected<bool, ErrorCode>> RealClient::batchIsExist_internal(
 
     // Call client BatchIsExist and return the vector<expected> directly
     return client_->BatchIsExist(keys);
+}
+
+std::vector<tl::expected<bool, ErrorCode>>
+RealClient::batchIsExistNoLease_internal(const std::vector<std::string> &keys) {
+    if (!client_) {
+        LOG(ERROR) << "Client is not initialized";
+        return std::vector<tl::expected<bool, ErrorCode>>(
+            keys.size(), tl::unexpected(ErrorCode::INVALID_PARAMS));
+    }
+    if (keys.empty()) {
+        return {};
+    }
+    return client_->BatchIsExistNoLease(keys);
 }
 
 int RealClient::put_from_with_metadata(const std::string &key, void *buffer,

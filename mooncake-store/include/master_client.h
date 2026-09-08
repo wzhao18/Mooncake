@@ -121,6 +121,14 @@ class MasterClient {
         const std::vector<std::string>& object_keys);
 
     /**
+     * @brief Checks if multiple objects exist without granting read leases
+     * @param object_keys Vector of keys to query
+     * @return Vector containing existence status for each key
+     */
+    [[nodiscard]] std::vector<tl::expected<bool, ErrorCode>>
+    BatchExistKeyNoLease(const std::vector<std::string>& object_keys);
+
+    /**
      * @brief Calculate Store-observed cache reuse metrics
      * @param object_keys None
      * @return Map containing metrics. Legacy hit-rate keys describe cumulative

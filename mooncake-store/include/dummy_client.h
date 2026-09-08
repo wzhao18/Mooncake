@@ -153,6 +153,8 @@ class DummyClient : public PyClient {
 
     std::vector<int> batchIsExist(const std::vector<std::string> &keys);
 
+    std::vector<int> batchIsExistNoLease(const std::vector<std::string> &keys);
+
     int64_t getSize(const std::string &key);
 
     std::map<std::string, std::vector<Replica::Descriptor>>

@@ -317,6 +317,8 @@ class RealClient : public PyClient {
      */
     std::vector<int> batchIsExist(const std::vector<std::string> &keys);
 
+    std::vector<int> batchIsExistNoLease(const std::vector<std::string> &keys);
+
     /**
      * @brief Get the size of an object
      * @param key Key of the object
@@ -658,6 +660,9 @@ class RealClient : public PyClient {
     tl::expected<bool, ErrorCode> isExist_internal(const std::string &key);
 
     std::vector<tl::expected<bool, ErrorCode>> batchIsExist_internal(
+        const std::vector<std::string> &keys);
+
+    std::vector<tl::expected<bool, ErrorCode>> batchIsExistNoLease_internal(
         const std::vector<std::string> &keys);
 
     tl::expected<int64_t, ErrorCode> getSize_internal(const std::string &key);

@@ -364,6 +364,14 @@ class Client {
         const std::vector<std::string>& keys);
 
     /**
+     * @brief Checks if multiple objects exist without granting read leases
+     * @param keys Vector of keys to check
+     * @return Vector of existence results for each key
+     */
+    std::vector<tl::expected<bool, ErrorCode>> BatchIsExistNoLease(
+        const std::vector<std::string>& keys);
+
+    /**
      * @brief Create a copy task to copy an object's replicas to target segments
      * @param key Object key
      * @param targets Target segments

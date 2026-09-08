@@ -868,6 +868,27 @@ std::vector<int> DummyClient::batchIsExist(
     return results;
 }
 
+std::vector<int> DummyClient::batchIsExistNoLease(
+    const std::vector<std::string>& keys) {
+    auto internal_results =
+        invoke_batch_rpc<&RealClient::batchIsExistNoLease_internal, bool>(
+            keys.size(), keys);
+    std::vector<int> results;
+    results.reserve(internal_results.size());
+
+    for (const auto& result : internal_results) {
+        if (result.has_value()) {
+            results.push_back(result.value() ? 1 : 0);
+        } else {
+            LOG(ERROR) << "Batch isExistNoLease failed: "
+                       << toString(result.error());
+            results.push_back(-1);
+        }
+    }
+
+    return results;
+}
+
 int64_t DummyClient::getSize(const std::string& key) {
     return to_py_ret(invoke_rpc<&RealClient::getSize_internal, int64_t>(key));
 }

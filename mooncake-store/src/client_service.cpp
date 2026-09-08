@@ -3015,6 +3015,18 @@ std::vector<tl::expected<bool, ErrorCode>> Client::BatchIsExist(
     return response;
 }
 
+std::vector<tl::expected<bool, ErrorCode>> Client::BatchIsExistNoLease(
+    const std::vector<std::string>& keys) {
+    auto response = master_client_.BatchExistKeyNoLease(keys);
+    if (response.size() != keys.size()) {
+        LOG(ERROR) << "BatchExistKeyNoLease response size mismatch. Expected: "
+                   << keys.size() << ", Got: " << response.size();
+        return std::vector<tl::expected<bool, ErrorCode>>(
+            keys.size(), tl::unexpected(ErrorCode::RPC_FAIL));
+    }
+    return response;
+}
+
 void* Client::GetBaseAddr() { return transfer_engine_->getBaseAddr(); }
 
 tl::expected<void, ErrorCode> Client::MountLocalDiskSegment(

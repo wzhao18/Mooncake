@@ -213,7 +213,8 @@ class MasterService {
         -> tl::expected<bool, ErrorCode>;
 
     std::vector<tl::expected<bool, ErrorCode>> BatchExistKey(
-        const std::vector<std::string>& keys, const TenantId& tenant_id);
+        const std::vector<std::string>& keys, const TenantId& tenant_id,
+        bool grant_lease = true);
 
     /**
      * @brief Fetch all keys for a single tenant.

@@ -1514,6 +1514,9 @@ TEST_F(RealClientTest, BatchIsExistMixed) {
     EXPECT_EQ(results[1], 0) << "missing_key should not exist";
     EXPECT_EQ(results[2], 1) << "exist_key_2 should exist";
     EXPECT_EQ(results[3], 0) << "also_missing should not exist";
+
+    auto no_lease_results = py_client_->batchIsExistNoLease(keys);
+    EXPECT_EQ(no_lease_results, results);
 }
 
 TEST_F(RealClientTest, ErrBatchIsExistBeforeSetup) {
@@ -1524,6 +1527,12 @@ TEST_F(RealClientTest, ErrBatchIsExistBeforeSetup) {
     for (size_t i = 0; i < results.size(); ++i) {
         EXPECT_LT(results[i], 0)
             << "batchIsExist[" << i << "] before setup should return negative";
+    }
+
+    auto no_lease_results = py_client_->batchIsExistNoLease(keys);
+    ASSERT_EQ(no_lease_results.size(), keys.size());
+    for (int result : no_lease_results) {
+        EXPECT_LT(result, 0);
     }
 }
 
