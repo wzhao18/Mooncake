@@ -57,8 +57,9 @@ namespace mooncake {
 // Small max_mr_size so the >max_mr_size path is exercised without needing a
 // multi-GB allocation. Must be set before TransferEngine init (config reads
 // env).
-static constexpr size_t kMaxMrSize = 64ull << 20;    // 64 MiB
-static constexpr size_t kBufferSize = 256ull << 20;  // 256 MiB -> 4 chunks
+static constexpr size_t kMaxMrSize = 64ull << 20;        // 64 MiB
+static constexpr size_t kMaxDmabufMrSize = 64ull << 20;  // 64 MiB
+static constexpr size_t kBufferSize = 256ull << 20;      // 256 MiB -> 4 chunks
 
 class RDMALargeMrTest : public ::testing::Test {
    public:
@@ -236,8 +237,9 @@ class RDMAGpuDmabufChunkTest : public ::testing::Test {
         std::string metadata_server = env_meta ? env_meta : "P2PHANDSHAKE";
         ASSERT_EQ(engine->init(metadata_server, "test_node_gpu_dmabuf_chunk"),
                   0);
-        ASSERT_EQ(globalConfig().max_mr_size, kMaxMrSize)
-            << "Launch this test process with MC_MAX_MR_SIZE=" << kMaxMrSize;
+        ASSERT_EQ(globalConfig().max_dmabuf_mr_size, kMaxDmabufMrSize)
+            << "Launch this test with MC_MAX_DMABUF_MR_SIZE="
+            << kMaxDmabufMrSize;
 
         ASSERT_EQ(cudaMalloc(&gpu_addr, kBufferSize), cudaSuccess);
         ASSERT_EQ(engine->registerLocalMemory(gpu_addr, kBufferSize,

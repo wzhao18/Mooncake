@@ -324,6 +324,24 @@ void loadGlobalConfig(GlobalConfig& config) {
         }
     }
 
+    const char* max_dmabuf_mr_size_env =
+        std::getenv("MC_MAX_DMABUF_MR_SIZE");
+    if (max_dmabuf_mr_size_env) {
+        uint64_t val = 0;
+        const char* end =
+            max_dmabuf_mr_size_env + strlen(max_dmabuf_mr_size_env);
+        auto [ptr, ec] = std::from_chars(max_dmabuf_mr_size_env, end, val);
+        if (ec == std::errc() && ptr == end) {
+            config.max_dmabuf_mr_size = val;
+        } else {
+            LOG(WARNING) << "Invalid MC_MAX_DMABUF_MR_SIZE environment "
+                            "value: "
+                         << max_dmabuf_mr_size_env
+                         << ", expected a non-negative byte count; keeping "
+                            "default";
+        }
+    }
+
     const char* retry_cnt_env = std::getenv("MC_RETRY_CNT");
     if (retry_cnt_env) {
         size_t val = atoi(retry_cnt_env);
@@ -859,6 +877,7 @@ void dumpGlobalConfig() {
     LOG(INFO) << "gid_index = " << config.gid_index;
     LOG(INFO) << "pkey_index = " << config.pkey_index;
     LOG(INFO) << "max_mr_size = " << config.max_mr_size;
+    LOG(INFO) << "max_dmabuf_mr_size = " << config.max_dmabuf_mr_size;
     LOG(INFO) << "max_cqe = " << config.max_cqe;
     LOG(INFO) << "max_ep_per_ctx = " << config.max_ep_per_ctx;
     LOG(INFO) << "num_qp_per_ep = " << config.num_qp_per_ep;

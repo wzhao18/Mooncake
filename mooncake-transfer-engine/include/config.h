@@ -46,6 +46,11 @@ struct GlobalConfig {
     int gid_index = -1;       // -1 for auto-selection, >=0 for user-specified
     uint16_t pkey_index = 0;  // QP attr.pkey_index; override via MC_PKEY_INDEX
     uint64_t max_mr_size = 0x10000000000;
+    // GPU dma-buf imports can have a smaller usable address window than the
+    // generic max_mr_size reported by ibv_query_device(). Keep this separate
+    // so large host MRs are not needlessly split. Override via
+    // MC_MAX_DMABUF_MR_SIZE; set it to 0 to disable the dma-buf-only cap.
+    uint64_t max_dmabuf_mr_size = 4ull * 1024 * 1024 * 1024;
     size_t max_cqe = 4096;
     int max_ep_per_ctx = 65536;
     size_t num_qp_per_ep = 2;
