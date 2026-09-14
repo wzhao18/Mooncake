@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <vector>
 
 #if defined(USE_CUDA) || defined(USE_HIP)
@@ -56,8 +57,17 @@ namespace mooncake {
 // Small max_mr_size so the >max_mr_size path is exercised without needing a
 // multi-GB allocation. Must be set before TransferEngine init (config reads
 // env).
-static constexpr size_t kMaxMrSize = 64ull << 20;    // 64 MiB
-static constexpr size_t kBufferSize = 256ull << 20;  // 256 MiB -> 4 chunks
+static constexpr size_t kMaxMrSize = 64ull << 20;        // 64 MiB
+static constexpr size_t kMaxDmabufMrSize = 64ull << 20;  // 64 MiB
+static constexpr size_t kBufferSize = 256ull << 20;      // 256 MiB -> 4 chunks
+
+// The P2P handshake resolves the local server name, so a loopback transfer
+// fails on hosts where the placeholder name is not in DNS or /etc/hosts.
+// MC_TEST_LOCAL_SERVER_NAME (e.g. 127.0.0.1) overrides it.
+static std::string testServerName(const char *fallback) {
+    const char *name = std::getenv("MC_TEST_LOCAL_SERVER_NAME");
+    return name && *name ? name : fallback;
+}
 
 class RDMALargeMrTest : public ::testing::Test {
    public:
@@ -69,7 +79,9 @@ class RDMALargeMrTest : public ::testing::Test {
         engine = std::make_unique<TransferEngine>(true);
         const char *env_meta = std::getenv("MC_METADATA_SERVER");
         std::string metadata_server = env_meta ? env_meta : "P2PHANDSHAKE";
-        ASSERT_EQ(engine->init(metadata_server, "test_node_large_mr"), 0);
+        ASSERT_EQ(engine->init(metadata_server,
+                               testServerName("test_node_large_mr")),
+                  0);
         ASSERT_EQ(globalConfig().max_mr_size, kMaxMrSize)
             << "Launch this test process with MC_MAX_MR_SIZE=" << kMaxMrSize;
         addr = numa_alloc_onnode(kBufferSize, 0);
@@ -235,10 +247,15 @@ class RDMAGpuDmabufChunkTest : public ::testing::TestWithParam<size_t> {
         engine = std::make_unique<TransferEngine>(true);
         const char *env_meta = std::getenv("MC_METADATA_SERVER");
         std::string metadata_server = env_meta ? env_meta : "P2PHANDSHAKE";
-        ASSERT_EQ(engine->init(metadata_server, "test_node_gpu_dmabuf_chunk"),
+        ASSERT_EQ(engine->init(metadata_server,
+                               testServerName("test_node_gpu_dmabuf_chunk")),
                   0);
-        ASSERT_EQ(globalConfig().max_mr_size, kMaxMrSize)
-            << "Launch this test process with MC_MAX_MR_SIZE=" << kMaxMrSize;
+        // Either knob forces the split this test needs: the dma-buf-only cap
+        // (MC_MAX_DMABUF_MR_SIZE) or the generic one (MC_MAX_MR_SIZE).
+        ASSERT_EQ(effectiveMrChunkLimit(globalConfig(), true),
+                  kMaxDmabufMrSize)
+            << "Launch this test with MC_MAX_DMABUF_MR_SIZE="
+            << kMaxDmabufMrSize << " (or MC_MAX_MR_SIZE=" << kMaxMrSize << ")";
 
         ASSERT_EQ(cudaMalloc(&gpu_allocation, kBufferSize + 65536),
                   cudaSuccess);
@@ -310,6 +327,95 @@ TEST_P(RDMAGpuDmabufChunkTest, RegistersInteriorGpuBuffers) {
 
 INSTANTIATE_TEST_SUITE_P(AllocationOffsets, RDMAGpuDmabufChunkTest,
                          ::testing::Values<size_t>(0, 1024));
+
+// #5015: on kernels without torvalds/linux@15fe76e23615 a dma-buf MR whose
+// start is 2^k-aligned (k >= 32) and longer than 2^k wraps every 2^k bytes, so
+// an RDMA op at offset X silently lands at X mod 2^k. This test registers a
+// multi-GiB GPU buffer that starts on an 8 GiB boundary WITHOUT any MR-size
+// override and writes past 8 GiB: with the default max_dmabuf_mr_size (4 GiB)
+// it must land at the requested offset and leave offset X - 8 GiB untouched.
+// It needs a large GPU, so it only runs when MC_LARGE_DMABUF_TEST_GIB is set
+// (buffer size in GiB, > 8). Launch it with MC_MAX_DMABUF_MR_SIZE=0 to see
+// whether the host's kernel has the wrap (the test then fails on such hosts).
+TEST(RDMAGpuDmabufLargeMrTest, WritePastEightGiBLandsAtRequestedOffset) {
+    const char *gib_env = std::getenv("MC_LARGE_DMABUF_TEST_GIB");
+    if (!gib_env) GTEST_SKIP() << "set MC_LARGE_DMABUF_TEST_GIB to run";
+    const size_t gib = std::strtoull(gib_env, nullptr, 10);
+    ASSERT_GT(gib, 8u) << "MC_LARGE_DMABUF_TEST_GIB must exceed 8";
+    const size_t kAlign = 8ull << 30;
+    const size_t kLength = gib << 30;
+
+    int device_count = 0;
+    ASSERT_EQ(cudaGetDeviceCount(&device_count), cudaSuccess);
+    if (device_count == 0) GTEST_SKIP() << "No GPU available";
+    ASSERT_EQ(cudaSetDevice(0), cudaSuccess);
+#if defined(USE_CUDA)
+    ASSERT_TRUE(globalConfig().rdma_data_direct ||
+                !globalConfig().with_nvidia_peermem)
+        << "Launch with WITH_NVIDIA_PEERMEM=0 so this test exercises DMA-BUF "
+           "registration";
+#endif
+
+    auto engine = std::make_unique<TransferEngine>(true);
+    const char *env_meta = std::getenv("MC_METADATA_SERVER");
+    std::string metadata_server = env_meta ? env_meta : "P2PHANDSHAKE";
+    ASSERT_EQ(engine->init(metadata_server,
+                           testServerName("test_node_gpu_dmabuf_large")),
+              0);
+    LOG(INFO) << "max_mr_size=" << globalConfig().max_mr_size
+              << " max_dmabuf_mr_size=" << globalConfig().max_dmabuf_mr_size;
+
+    void *allocation = nullptr;
+    ASSERT_EQ(cudaMalloc(&allocation, kLength + kAlign), cudaSuccess);
+    auto *base = reinterpret_cast<char *>(
+        (reinterpret_cast<uintptr_t>(allocation) + kAlign - 1) &
+        ~(uintptr_t)(kAlign - 1));
+    ASSERT_EQ(cudaMemset(base, 0, kLength), cudaSuccess);
+    ASSERT_EQ(engine->registerLocalMemory(base, kLength, GPU_PREFIX + "0"), 0);
+
+    const size_t kDataLength = 1ull << 20;
+    const size_t kTargetOffset = kAlign + (1ull << 30);  // 9 GiB
+    ASSERT_LE(kTargetOffset + kDataLength, kLength);
+    std::vector<char> source(kDataLength);
+    for (size_t i = 0; i < source.size(); ++i)
+        source[i] = (char)('a' + (lrand48() % 26));
+    ASSERT_EQ(cudaMemcpy(base, source.data(), kDataLength,
+                         cudaMemcpyHostToDevice),
+              cudaSuccess);
+
+    auto batch_id = engine->allocateBatchID(1);
+    TransferRequest entry;
+    entry.opcode = TransferRequest::WRITE;
+    entry.length = kDataLength;
+    entry.source = base;
+    entry.target_id = LOCAL_SEGMENT_ID;
+    entry.target_offset = (uint64_t)base + kTargetOffset;
+    ASSERT_TRUE(engine->submitTransfer(batch_id, {entry}).ok());
+    TransferStatus status;
+    while (true) {
+        ASSERT_EQ(engine->getTransferStatus(batch_id, 0, status), Status::OK());
+        if (status.s != TransferStatusEnum::WAITING &&
+            status.s != TransferStatusEnum::PENDING)
+            break;
+    }
+    ASSERT_EQ(engine->freeBatchID(batch_id), Status::OK());
+    EXPECT_EQ(status.s, TransferStatusEnum::COMPLETED);
+
+    std::vector<char> at_target(kDataLength), at_alias(kDataLength);
+    ASSERT_EQ(cudaMemcpy(at_target.data(), base + kTargetOffset, kDataLength,
+                         cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(at_alias.data(), base + (kTargetOffset - kAlign),
+                         kDataLength, cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    EXPECT_EQ(at_target, source) << "bytes did not land at the 9 GiB offset";
+    EXPECT_EQ(at_alias, std::vector<char>(kDataLength, 0))
+        << "bytes landed at offset mod 8 GiB (#5015 dma-buf MR wrap)";
+
+    EXPECT_EQ(engine->unregisterLocalMemory(base), 0);
+    engine.reset();
+    cudaFree(allocation);
+}
 #endif
 
 }  // namespace mooncake

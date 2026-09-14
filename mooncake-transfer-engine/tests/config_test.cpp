@@ -97,6 +97,67 @@ TEST(AscendSingleSegmentConfigTest, DefaultsOffAndParsesExplicitBoolean) {
     unsetenv("ASCEND_STANDALONE_SINGLE_SEGMENT");
 }
 
+class MaxDmabufMrSizeEnvTest : public ::testing::Test {
+   protected:
+    void TearDown() override { ::unsetenv("MC_MAX_DMABUF_MR_SIZE"); }
+};
+
+TEST_F(MaxDmabufMrSizeEnvTest, DefaultIsFourGiB) {
+    ::unsetenv("MC_MAX_DMABUF_MR_SIZE");
+    GlobalConfig config;
+    loadGlobalConfig(config);
+    EXPECT_EQ(config.max_dmabuf_mr_size, 4ull << 30);
+}
+
+TEST_F(MaxDmabufMrSizeEnvTest, ValidOverrideIsApplied) {
+    ASSERT_EQ(::setenv("MC_MAX_DMABUF_MR_SIZE", "8589934592", 1), 0);
+    GlobalConfig config;
+    loadGlobalConfig(config);
+    EXPECT_EQ(config.max_dmabuf_mr_size, 8ull << 30);
+}
+
+TEST_F(MaxDmabufMrSizeEnvTest, ZeroDisablesCap) {
+    ASSERT_EQ(::setenv("MC_MAX_DMABUF_MR_SIZE", "0", 1), 0);
+    GlobalConfig config;
+    loadGlobalConfig(config);
+    EXPECT_EQ(config.max_dmabuf_mr_size, 0);
+}
+
+TEST(EffectiveMrChunkLimitTest, DmabufCapOnlyAppliesToDmabuf) {
+    GlobalConfig config;  // max_mr_size 1 TiB, max_dmabuf_mr_size 4 GiB
+    EXPECT_EQ(effectiveMrChunkLimit(config, false), config.max_mr_size);
+    EXPECT_EQ(effectiveMrChunkLimit(config, true), 4ull << 30);
+}
+
+TEST(EffectiveMrChunkLimitTest, SmallerGenericLimitWins) {
+    GlobalConfig config;
+    config.max_mr_size = 1ull << 30;
+    EXPECT_EQ(effectiveMrChunkLimit(config, true), 1ull << 30);
+    EXPECT_EQ(effectiveMrChunkLimit(config, false), 1ull << 30);
+}
+
+TEST(EffectiveMrChunkLimitTest, ZeroDisablesDmabufCap) {
+    GlobalConfig config;
+    config.max_dmabuf_mr_size = 0;
+    EXPECT_EQ(effectiveMrChunkLimit(config, true), config.max_mr_size);
+}
+
+TEST(EffectiveMrChunkLimitTest, DmabufCapAppliesWhenGenericUnlimited) {
+    GlobalConfig config;
+    config.max_mr_size = 0;
+    EXPECT_EQ(effectiveMrChunkLimit(config, true), 4ull << 30);
+    EXPECT_EQ(effectiveMrChunkLimit(config, false), 0u);
+}
+
+TEST_F(MaxDmabufMrSizeEnvTest, InvalidOverrideKeepsDefault) {
+    for (const char* value : {"-1", "garbage", "", "4GiB", "1.5"}) {
+        ASSERT_EQ(::setenv("MC_MAX_DMABUF_MR_SIZE", value, 1), 0);
+        GlobalConfig config;
+        loadGlobalConfig(config);
+        EXPECT_EQ(config.max_dmabuf_mr_size, 4ull << 30) << value;
+    }
+}
+
 // --- MC_PKEY_INDEX (stoi with try-catch, range 0-65535) ---
 
 class PkeyIndexEnvTest : public ::testing::Test {
