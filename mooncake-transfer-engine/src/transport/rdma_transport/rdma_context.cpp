@@ -849,9 +849,10 @@ int RdmaContext::registerMemoryRegionInternal(void *addr, size_t length,
                          << " bytes, corrupting RDMA offsets past that point "
                             "(#5015, kernel block-iter truncation fixed in "
                             "torvalds/linux@15fe76e23615). A kernel with that "
-                            "fix is unaffected; otherwise set MC_MAX_MR_SIZE "
-                            "<= 4GiB or register through nvidia-peermem "
-                            "(ibv_reg_mr) instead.";
+                            "fix is unaffected; otherwise keep "
+                            "MC_MAX_DMABUF_MR_SIZE non-zero and <= 4GiB (the "
+                            "default), set MC_MAX_MR_SIZE <= 4GiB, or register "
+                            "through nvidia-peermem (ibv_reg_mr) instead.";
         }
         // Import the shared dma_buf fd into this NIC's PD. The fd is kept open
         // by the caller until every NIC has registered; this MR takes its own

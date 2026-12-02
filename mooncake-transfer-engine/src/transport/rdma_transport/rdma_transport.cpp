@@ -621,7 +621,6 @@ int RdmaTransport::registerLocalMemoryInternal(void *addr, size_t length,
     // max_mr_size into chunks of <= max_mr_size, register each as its own MR,
     // and publish one BufferDesc per chunk (the per-context rkey/lkey lookups
     // are address-range based, so each chunk gets the correct key).
-    size_t chunk_limit = (size_t)globalConfig().max_mr_size;
     // A GPU dma-buf import can have a smaller usable address window than the
     // device's generic max_mr_size (ibv_query_device() may report UINT64_MAX):
     // on kernels without torvalds/linux@15fe76e23615 a dma-buf MR whose start
@@ -632,7 +631,7 @@ int RdmaTransport::registerLocalMemoryInternal(void *addr, size_t length,
     // The cap is applied only once the export has identified a dma-buf
     // registration; host and nvidia-peermem registrations keep the generic
     // limit (MC_MAX_MR_SIZE), so large host segments are not split needlessly.
-    chunk_limit = (size_t)effectiveMrChunkLimit(
+    size_t chunk_limit = (size_t)effectiveMrChunkLimit(
         globalConfig(),
         dmabuf_exp.method == DmabufExport::Method::kDmabufReg);
     const bool capped_for_dmabuf =
