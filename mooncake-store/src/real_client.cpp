@@ -2286,6 +2286,73 @@ int RealClient::mountSegment(const std::string &path, size_t offset,
     return 0;
 }
 
+int RealClient::mountBufferSegment(uintptr_t buffer, size_t size,
+                                   const std::string &protocol,
+                                   const std::string &location,
+                                   std::vector<std::string> &out_segment_ids) {
+    if (!client_) {
+        LOG(ERROR) << "Client not initialized";
+        return -1;
+    }
+    size_t page_size = sysconf(_SC_PAGESIZE);
+    if (buffer == 0 || size == 0 || buffer % page_size != 0 ||
+        size % page_size != 0) {
+        LOG(ERROR) << "mountBufferSegment: buffer 0x" << std::hex << buffer
+                   << std::dec << " size " << size
+                   << " must be non-empty and page-aligned (page_size="
+                   << page_size << ")";
+        return -1;
+    }
+
+    const auto split_limit = GetTransportRegistrationLimit(protocol);
+    size_t remaining = size;
+    char *current = reinterpret_cast<char *>(buffer);
+    std::vector<std::string> mounted_ids;
+
+    while (remaining > 0) {
+        size_t chunk_size =
+            GetNextSegmentSize(remaining, split_limit, page_size);
+        if (chunk_size == 0) break;
+        auto result = client_->MountSegmentAndGetId(current, chunk_size,
+                                                    protocol, location);
+        if (!result.has_value()) {
+            LOG(ERROR) << "MountSegmentAndGetId failed for buffer segment";
+            break;
+        }
+        mounted_ids.push_back(UuidToString(result.value()));
+        remaining -= chunk_size;
+        current += chunk_size;
+    }
+
+    if (remaining > 0) {
+        // Roll back: the pool must never keep part of a caller buffer that
+        // the caller believes is unmounted.
+        for (const auto &segment_id : mounted_ids) {
+            UUID id;
+            if (StringToUuid(segment_id, id)) {
+                client_->UnmountSegmentById(id);
+            }
+        }
+        out_segment_ids.clear();
+        return -1;
+    }
+
+    {
+        // mmap_base stays null: unmountSegment() then leaves the memory to
+        // its owner.
+        std::lock_guard<std::mutex> lock(mounted_segment_records_mutex_);
+        for (const auto &segment_id : mounted_ids) {
+            mounted_segment_records_[segment_id] =
+                MountedSegmentRecord{nullptr, 0, "<buffer>"};
+        }
+    }
+    LOG(INFO) << "Mounted caller buffer 0x" << std::hex << buffer << std::dec
+              << " (" << size << " bytes, location " << location << ") as "
+              << mounted_ids.size() << " segment(s)";
+    out_segment_ids = std::move(mounted_ids);
+    return 0;
+}
+
 void RealClient::ReleaseMountedSegmentRecord(const std::string &segment_id) {
     MountedSegmentRecord record;
     bool found = false;

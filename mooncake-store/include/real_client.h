@@ -1023,6 +1023,20 @@ class RealClient : public PyClient {
                      std::vector<std::string> &out_segment_ids);
 
     /**
+     * @brief Mount a caller-owned buffer (host or device memory, e.g. spare
+     *        GPU HBM from cudaMalloc) as segments of this client's pool.
+     *        Nothing is allocated, mapped or freed here: the caller keeps the
+     *        buffer alive until unmountSegment() returns. Protocols with a
+     *        registration limit split the buffer into several segments.
+     *        `location` "*" lets the transfer engine detect the memory type
+     *        (cuda:<dev> for device memory, exported over RDMA via dma-buf).
+     */
+    int mountBufferSegment(uintptr_t buffer, size_t size,
+                           const std::string &protocol,
+                           const std::string &location,
+                           std::vector<std::string> &out_segment_ids);
+
+    /**
      * @brief Unmount segments by their ids and clean up local mmap/fd.
      * @param grace_period_seconds 0 = immediate unmount (legacy behavior).
      */
